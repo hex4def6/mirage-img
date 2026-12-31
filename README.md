@@ -102,7 +102,7 @@ node src/cli.mjs mount ./release_shards --keyring ./my.keyring --mode auto-iso
 
 ### 4. Browser-Only Offline Unlocking (Zero Installs)
 
-Open [web/unlock.html](web/unlock.html) directly in Chrome, Firefox, Edge, or Safari (100% offline, zero CDN requests):
+Open [web/unlock.html](web/unlock.html) locally — or use the hosted client-side page at **https://hex4def6.github.io/mirage-img/** (100% in-browser WebCrypto — your shards and keys never leave your machine):
 1. Drop a `.img`/`.iso` file or choose a shard folder (any unencrypted public README appears immediately).
 2. Optionally add patch `.img` files or a 64 KiB key-rotation header override.
 3. Paste passphrases/`mirage1:...` tokens or load an encrypted `.keyring` / `keys.txt`.
