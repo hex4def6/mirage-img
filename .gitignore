@@ -1,0 +1,10 @@
+.DS_Store
+*.log
+node_modules/
+*.img
+*.iso
+*.torrent
+*.keyring
+*.mkr
+*.key
+*.pub

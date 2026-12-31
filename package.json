@@ -1,0 +1,15 @@
+{
+  "name": "mirage-img",
+  "version": "1.0.0",
+  "description": "Plausibly deniable multi-key encrypted disk images designed for BitTorrent distribution",
+  "type": "module",
+  "bin": {
+    "mirage": "./src/cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/mirage.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

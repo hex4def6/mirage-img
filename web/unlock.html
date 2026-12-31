@@ -1,0 +1,1301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mirage — Offline Multi-Key Image Unlocker</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #34d399;
+      --err: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 2rem 1rem 4rem;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.6rem; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.92rem; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1rem;
+    }
+    .drop {
+      border: 2px dashed #334155;
+      border-radius: 10px;
+      padding: 1.4rem;
+      text-align: center;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .drop.over { border-color: var(--accent); background: rgba(56, 189, 248, 0.08); }
+    .row { display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; margin-top: 0.75rem; }
+    textarea {
+      flex: 1;
+      min-width: 240px;
+      min-height: 76px;
+      resize: vertical;
+      background: #020617;
+      border: 1px solid #334155;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 0.65rem 0.85rem;
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+    button, .btn {
+      background: var(--accent);
+      color: #031525;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 0.9rem;
+      font-weight: 600;
+      font-size: 0.88rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    button:hover, .btn:hover { background: var(--accent-hover); }
+    button.secondary, .btn.secondary {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid #334155;
+    }
+    button.secondary:hover, .btn.secondary:hover { background: #334155; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .meta { font-size: 0.85rem; color: var(--muted); margin-top: 0.5rem; }
+    .status { margin-top: 0.75rem; font-size: 0.9rem; }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.45rem 0.4rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; }
+    .right { text-align: right; white-space: nowrap; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84rem; word-break: break-all; }
+    .hidden { display: none !important; }
+    .pill {
+      display: inline-block;
+      background: #1e293b;
+      color: var(--accent);
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      margin-left: 0.4rem;
+    }
+    .pill.public { color: var(--ok); }
+    pre.readme {
+      background: #020617;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      padding: 0.85rem;
+      margin: 0.75rem 0;
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.84rem;
+      max-height: 240px;
+      overflow: auto;
+    }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82);
+      display: flex; align-items: center; justify-content: center;
+      padding: 1.5rem; z-index: 100;
+    }
+    .modal {
+      background: var(--panel); border: 1px solid #334155; border-radius: 12px;
+      width: min(900px, 100%); max-height: 88vh; display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 0.85rem 1.1rem; border-bottom: 1px solid var(--border);
+    }
+    .modal-body { padding: 1rem; overflow: auto; flex: 1; text-align: center; }
+    .modal-body pre { text-align: left; white-space: pre-wrap; margin: 0; font-size: 0.85rem; }
+    .modal-body img, .modal-body video { max-width: 100%; max-height: 70vh; border-radius: 6px; }
+    .modal-body iframe { width: 100%; height: 70vh; border: none; background: #fff; border-radius: 6px; }
+    .modal-body audio { width: 100%; margin-top: 1rem; }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+    .chip { background: #0f172a; border: 1px solid #334155; border-radius: 999px; padding: 0.2rem 0.65rem; font-size: 0.8rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Mirage Offline Unlocker</h1>
+    <p class="sub">
+      100% local &amp; offline (WebCrypto AES-256-GCM + Web Worker scrypt). Supports single <code>.img</code>/<code>.iso</code> files, uniform shard folders, stacked patch updates, 64 KiB header overrides, multi-key unlocking, inline preview, and ZIP/ISO export.
+    </p>
+
+    <div class="card">
+      <div id="dropZone" class="drop">
+        <div><strong>Drop a <code>.img</code>/<code>.iso</code> file or shard files here</strong></div>
+        <div class="row" style="justify-content:center; margin-top:0.8rem;">
+          <label class="btn secondary">
+            Choose .img / .iso File(s)
+            <input id="fileInput" type="file" multiple accept=".img,.iso,application/octet-stream" class="hidden" />
+          </label>
+          <label class="btn secondary">
+            Choose Shard Folder
+            <input id="dirInput" type="file" webkitdirectory directory multiple class="hidden" />
+          </label>
+          <label class="btn secondary" title="Add an optional update/patch .img container (repeatable)">
+            + Add Patch .img
+            <input id="patchInput" type="file" multiple accept=".img,.iso,application/octet-stream" class="hidden" />
+          </label>
+          <label class="btn secondary" title="Optional 64 KiB key-rotation header override">
+            <span id="hdrLabel">Header Override</span>
+            <input id="hdrInput" type="file" accept=".img,application/octet-stream" class="hidden" />
+          </label>
+        </div>
+        <div id="shardInfo" class="meta">No image or shards selected yet.</div>
+        <div id="patchChips" class="chip-list" style="justify-content:center;"></div>
+      </div>
+
+      <div class="row" style="margin-top:1rem; align-items:flex-start;">
+        <textarea id="passInput" placeholder="Enter passphrases or mirage1:... key tokens (one per line)… (Ctrl/Cmd+Enter to unlock)" autocomplete="off"></textarea>
+        <div style="display:flex; flex-direction:column; gap:0.45rem;">
+          <button id="unlockBtn" disabled>Unlock Key(s)</button>
+          <label class="btn secondary" title="Optional keyfile">
+            <span id="keyfileLabel">Keyfile (optional)</span>
+            <input id="keyfileInput" type="file" class="hidden" />
+          </label>
+          <label class="btn secondary" title="Load encrypted .keyring (MKR1), keys.txt, or keys.json">
+            <span>Load Keyring / keys.txt</span>
+            <input id="keyringInput" type="file" accept=".keyring,.mkr,.txt,.json,application/octet-stream,text/plain" class="hidden" />
+          </label>
+        </div>
+      </div>
+      <div id="krUnlockBar" class="row hidden" style="margin-top:0.6rem;">
+        <input id="krMasterInput" type="password" placeholder="Master passphrase for encrypted keyring…" style="flex:1; background:#020617; border:1px solid #334155; color:var(--text); border-radius:8px; padding:0.5rem 0.75rem;" />
+        <button id="krMasterBtn" class="secondary">Unlock Keyring</button>
+      </div>
+      <div id="status" class="status"></div>
+    </div>
+
+    <div id="volumesContainer"></div>
+  </div>
+
+  <div id="previewModal" class="modal-bg hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <strong id="previewTitle" class="mono">Preview</strong>
+        <button id="previewClose" class="secondary">Close</button>
+      </div>
+      <div id="previewBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    const HEADER_SIZE = 65536;
+    const SALT_SIZE = 32;
+    const SLOT_COUNT = 128;
+    const SLOT_SIZE = 128;
+    const TAG_SIZE = 16;
+    const NO_BLOCK = 0xffffffff;
+    const BLOCK_TYPE_INDEX = 0x01;
+    const BLOCK_TYPE_DATA = 0x02;
+    const FLAG_GZIP = 0x0001;
+    const FLAG_ISO9660 = 0x0002;
+    const FLAG_BLOCK_PATCH = 0x0004;
+    const SECTOR_SIZE = 2048;
+    const WHITEOUT_FILE = '.mirage-whiteouts.json';
+
+    // Exact RFC 7914 scrypt(N=32768, r=8, p=1, dkLen=32) inline Web Worker
+    const SCRYPT_WORKER_SRC = `
+      function rotl(a, b) { return (a << b) | (a >>> (32 - b)); }
+
+      function salsa20_8(B) {
+        const x = new Uint32Array(16);
+        for (let i = 0; i < 16; i++) x[i] = B[i];
+        for (let i = 8; i > 0; i -= 2) {
+          x[ 4] ^= rotl((x[ 0] + x[12]) | 0,  7); x[ 8] ^= rotl((x[ 4] + x[ 0]) | 0,  9);
+          x[12] ^= rotl((x[ 8] + x[ 4]) | 0, 13); x[ 0] ^= rotl((x[12] + x[ 8]) | 0, 18);
+          x[ 9] ^= rotl((x[ 5] + x[ 1]) | 0,  7); x[13] ^= rotl((x[ 9] + x[ 5]) | 0,  9);
+          x[ 1] ^= rotl((x[13] + x[ 9]) | 0, 13); x[ 5] ^= rotl((x[ 1] + x[13]) | 0, 18);
+          x[14] ^= rotl((x[10] + x[ 6]) | 0,  7); x[ 2] ^= rotl((x[14] + x[10]) | 0,  9);
+          x[ 6] ^= rotl((x[ 2] + x[14]) | 0, 13); x[10] ^= rotl((x[ 6] + x[ 2]) | 0, 18);
+          x[ 3] ^= rotl((x[15] + x[11]) | 0,  7); x[ 7] ^= rotl((x[ 3] + x[15]) | 0,  9);
+          x[11] ^= rotl((x[ 7] + x[ 3]) | 0, 13); x[15] ^= rotl((x[11] + x[ 7]) | 0, 18);
+          x[ 1] ^= rotl((x[ 0] + x[ 3]) | 0,  7); x[ 2] ^= rotl((x[ 1] + x[ 0]) | 0,  9);
+          x[ 3] ^= rotl((x[ 2] + x[ 1]) | 0, 13); x[ 0] ^= rotl((x[ 3] + x[ 2]) | 0, 18);
+          x[ 6] ^= rotl((x[ 5] + x[ 4]) | 0,  7); x[ 7] ^= rotl((x[ 6] + x[ 5]) | 0,  9);
+          x[ 4] ^= rotl((x[ 7] + x[ 6]) | 0, 13); x[ 5] ^= rotl((x[ 4] + x[ 7]) | 0, 18);
+          x[11] ^= rotl((x[10] + x[ 9]) | 0,  7); x[ 8] ^= rotl((x[11] + x[10]) | 0,  9);
+          x[ 9] ^= rotl((x[ 8] + x[11]) | 0, 13); x[10] ^= rotl((x[ 9] + x[ 8]) | 0, 18);
+          x[12] ^= rotl((x[15] + x[14]) | 0,  7); x[13] ^= rotl((x[12] + x[15]) | 0,  9);
+          x[14] ^= rotl((x[13] + x[12]) | 0, 13); x[15] ^= rotl((x[14] + x[13]) | 0, 18);
+        }
+        for (let i = 0; i < 16; i++) B[i] = (B[i] + x[i]) >>> 0;
+      }
+
+      function blockMix(B, Y, X, r) {
+        const twoR = 2 * r;
+        const lastOff = (twoR - 1) * 16;
+        for (let k = 0; k < 16; k++) X[k] = B[lastOff + k];
+        for (let i = 0; i < twoR; i++) {
+          const bOff = i * 16;
+          for (let k = 0; k < 16; k++) X[k] ^= B[bOff + k];
+          salsa20_8(X);
+          const yOff = ((i & 1) === 0 ? (i >>> 1) : (r + (i >>> 1))) * 16;
+          for (let k = 0; k < 16; k++) Y[yOff + k] = X[k];
+        }
+        B.set(Y);
+      }
+
+      async function pbkdf2(passBytes, saltBytes, dkLen) {
+        const key = await crypto.subtle.importKey('raw', passBytes, 'PBKDF2', false, ['deriveBits']);
+        const bits = await crypto.subtle.deriveBits(
+          { name: 'PBKDF2', hash: 'SHA-256', salt: saltBytes, iterations: 1 },
+          key,
+          dkLen * 8
+        );
+        return new Uint8Array(bits);
+      }
+
+      self.onmessage = async (ev) => {
+        try {
+          const { secret, salt, N, r, p, dkLen } = ev.data;
+          const blockWords = 32 * r;
+          const blockBytes = 128 * r;
+          const B = await pbkdf2(secret, salt, p * blockBytes);
+          const V = new Uint32Array(N * blockWords);
+          const X = new Uint32Array(blockWords);
+          const Y = new Uint32Array(blockWords);
+          const T = new Uint32Array(16);
+          const mask = N - 1;
+          const intOff = (2 * r - 1) * 16;
+
+          for (let pi = 0; pi < p; pi++) {
+            const view = new DataView(B.buffer, B.byteOffset + pi * blockBytes, blockBytes);
+            for (let k = 0; k < blockWords; k++) X[k] = view.getUint32(k * 4, true);
+
+            for (let i = 0; i < N; i++) {
+              V.set(X, i * blockWords);
+              blockMix(X, Y, T, r);
+            }
+            for (let i = 0; i < N; i++) {
+              const j = X[intOff] & mask;
+              const vOff = j * blockWords;
+              for (let k = 0; k < blockWords; k++) X[k] ^= V[vOff + k];
+              blockMix(X, Y, T, r);
+            }
+            for (let k = 0; k < blockWords; k++) view.setUint32(k * 4, X[k], true);
+          }
+
+          const dk = await pbkdf2(secret, B, dkLen);
+          self.postMessage({ ok: true, dk }, [dk.buffer]);
+        } catch (err) {
+          self.postMessage({ ok: false, error: String(err && err.message || err) });
+        }
+      };
+    `;
+
+    function runScrypt(secret, salt) {
+      return new Promise((resolve, reject) => {
+        const blob = new Blob([SCRYPT_WORKER_SRC], { type: 'application/javascript' });
+        const url = URL.createObjectURL(blob);
+        const worker = new Worker(url);
+        worker.onmessage = (ev) => {
+          worker.terminate();
+          URL.revokeObjectURL(url);
+          if (ev.data.ok) resolve(ev.data.dk);
+          else reject(new Error(ev.data.error));
+        };
+        worker.onerror = (err) => {
+          worker.terminate();
+          URL.revokeObjectURL(url);
+          reject(err);
+        };
+        worker.postMessage({ secret, salt, N: 32768, r: 8, p: 1, dkLen: 32 });
+      });
+    }
+
+    const te = new TextEncoder();
+    const td = new TextDecoder('utf-8');
+
+    function concatBytes(...arrs) {
+      const len = arrs.reduce((s, a) => s + a.length, 0);
+      const out = new Uint8Array(len);
+      let off = 0;
+      for (const a of arrs) { out.set(a, off); off += a.length; }
+      return out;
+    }
+
+    function u32be(n) {
+      const b = new Uint8Array(4);
+      new DataView(b.buffer).setUint32(0, n >>> 0, false);
+      return b;
+    }
+
+    function bytesToHex(u8) {
+      return Array.from(u8).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function formatBytes(n) {
+      if (n < 1024) return n + ' B';
+      const u = ['KiB', 'MiB', 'GiB', 'TiB'];
+      let v = n / 1024, i = 0;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return v.toFixed(2) + ' ' + u[i];
+    }
+
+    // Pure-JS CRC32 + Store-only ZIP writer for "Download All (.zip)"
+    const CRC_TABLE = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      CRC_TABLE[i] = c >>> 0;
+    }
+    function crc32(bytes) {
+      let c = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    }
+    function buildStoreZip(entries) {
+      // entries: [{ path: string, bytes: Uint8Array }]
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+      for (const e of entries) {
+        const nameBytes = te.encode(e.path);
+        const crc = crc32(e.bytes);
+        const sz = e.bytes.length;
+
+        const lh = new Uint8Array(30 + nameBytes.length);
+        const ldv = new DataView(lh.buffer);
+        ldv.setUint32(0, 0x04034b50, true);
+        ldv.setUint16(4, 20, true);
+        ldv.setUint16(6, 0x0800, true); // UTF-8
+        ldv.setUint32(14, crc, true);
+        ldv.setUint32(18, sz, true);
+        ldv.setUint32(22, sz, true);
+        ldv.setUint16(26, nameBytes.length, true);
+        lh.set(nameBytes, 30);
+        localParts.push(lh, e.bytes);
+
+        const ch = new Uint8Array(46 + nameBytes.length);
+        const cdv = new DataView(ch.buffer);
+        cdv.setUint32(0, 0x02014b50, true);
+        cdv.setUint16(4, 20, true);
+        cdv.setUint16(6, 20, true);
+        cdv.setUint16(8, 0x0800, true);
+        cdv.setUint32(16, crc, true);
+        cdv.setUint32(20, sz, true);
+        cdv.setUint32(24, sz, true);
+        cdv.setUint16(28, nameBytes.length, true);
+        cdv.setUint32(42, offset, true);
+        ch.set(nameBytes, 46);
+        centralParts.push(ch);
+
+        offset += lh.length + sz;
+      }
+      const cdSize = centralParts.reduce((s, b) => s + b.length, 0);
+      const eocd = new Uint8Array(22);
+      const edv = new DataView(eocd.buffer);
+      edv.setUint32(0, 0x06054b50, true);
+      edv.setUint16(8, entries.length, true);
+      edv.setUint16(10, entries.length, true);
+      edv.setUint32(12, cdSize, true);
+      edv.setUint32(16, offset, true);
+      return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+    }
+
+    class BrowserShardStore {
+      constructor(files, nameLabel = null) {
+        const sorted = [...files]
+          .filter((f) => /\.(img|iso)$/i.test(f.name) || files.length === 1)
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+        this.segments = [];
+        let off = 0;
+        for (const f of sorted) {
+          this.segments.push({ file: f, offset: off, size: f.size });
+          off += f.size;
+        }
+        this.totalSize = off;
+        this.name = nameLabel || (sorted.length === 1 ? sorted[0].name : `${sorted.length} shards`);
+      }
+
+      async readAt(offset, length) {
+        if (offset < 0 || offset + length > this.totalSize) throw new Error('Read out of bounds');
+        const out = new Uint8Array(length);
+        let rem = length, dst = 0, cur = offset;
+        let idx = this.segments.findIndex((s) => cur >= s.offset && cur < s.offset + s.size);
+        while (rem > 0 && idx >= 0 && idx < this.segments.length) {
+          const seg = this.segments[idx];
+          const local = cur - seg.offset;
+          const take = Math.min(rem, seg.size - local);
+          const buf = await seg.file.slice(local, local + take).arrayBuffer();
+          out.set(new Uint8Array(buf), dst);
+          rem -= take; dst += take; cur += take; idx++;
+        }
+        return out;
+      }
+    }
+
+    async function hkdfKeyNonce(ikmBytes, saltBytes, infoBytes) {
+      const ikm = await crypto.subtle.importKey('raw', ikmBytes, 'HKDF', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits(
+        { name: 'HKDF', hash: 'SHA-256', salt: saltBytes, info: infoBytes },
+        ikm,
+        44 * 8
+      );
+      const okm = new Uint8Array(bits);
+      const aesKey = await crypto.subtle.importKey('raw', okm.subarray(0, 32), 'AES-GCM', false, ['decrypt']);
+      return { aesKey, nonce: okm.subarray(32, 44) };
+    }
+
+    async function decryptSlot(masterKey, salt, slotIdx, slotBytes) {
+      const info = concatBytes(te.encode('mirage-slot-v1:'), u32be(slotIdx));
+      const { aesKey, nonce } = await hkdfKeyNonce(masterKey, salt, info);
+      const aad = concatBytes(salt, info);
+      try {
+        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad, tagLength: 128 }, aesKey, slotBytes);
+        return new Uint8Array(pt);
+      } catch {
+        return null;
+      }
+    }
+
+    async function decryptBlock(volumeKey, salt, type, logicalIdx, physId, blockBytes) {
+      const info = concatBytes(te.encode('mirage-blk-v1:'), new Uint8Array([type]), u32be(logicalIdx), u32be(physId));
+      const { aesKey, nonce } = await hkdfKeyNonce(volumeKey, salt, info);
+      const aad = concatBytes(salt, info);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad, tagLength: 128 }, aesKey, blockBytes);
+      return new Uint8Array(pt);
+    }
+
+    function decodeDescriptor(buf) {
+      if (buf.length !== 112) return null;
+      if (buf[0] !== 0x4d || buf[1] !== 0x52 || buf[2] !== 0x47 || buf[3] !== 0x31) return null;
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const version = dv.getUint16(4, false);
+      if (version !== 1) throw new Error('Unsupported Mirage version: ' + version);
+      const flags = dv.getUint16(6, false);
+      const blockSize = dv.getUint32(8, false);
+      const volumeKey = buf.slice(12, 44);
+      const indexBlockId = dv.getUint32(44, false);
+      const streamLen = Number(dv.getBigUint64(48, false));
+      const dataBlockCount = dv.getUint32(56, false);
+      const labelLen = buf[60];
+      const label = td.decode(buf.subarray(61, 61 + Math.min(47, labelLen)));
+      return { version, flags, blockSize, volumeKey, indexBlockId, streamLen, dataBlockCount, label };
+    }
+
+    // Parse shift-aware MBP1 v2 block patch in browser
+    function parseMbp1(buf) {
+      if (buf.length < 64 || String.fromCharCode(buf[0], buf[1], buf[2], buf[3]) !== 'MBP1') {
+        throw new Error('Invalid MBP1 patch');
+      }
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const flags = dv.getUint16(6, false);
+      const signed = (flags & 1) !== 0;
+      const endLimit = signed ? buf.length - 104 : buf.length;
+      const newSize = Number(dv.getBigUint64(20, false));
+      const opCount = dv.getUint32(60, false);
+      const segments = [];
+      let off = 64;
+      for (let i = 0; i < opCount; i++) {
+        const op = buf[off];
+        const start = Number(dv.getBigUint64(off + 1, false));
+        const length = dv.getUint32(off + 9, false);
+        off += 13;
+        if (op === 2) {
+          const baseOffset = Number(dv.getBigUint64(off, false));
+          off += 8;
+          segments.push({ op, start, end: start + length, baseOffset });
+        } else {
+          segments.push({ op, start, end: start + length, data: buf.subarray(off, off + length) });
+          off += length;
+        }
+        if (off > endLimit) break;
+      }
+      return { newSize, segments };
+    }
+
+    function wrapPatchedSource(baseReadRange, parsed) {
+      const { segments, newSize } = parsed;
+      return {
+        totalSize: newSize,
+        async readRange(offset, length) {
+          const clamped = Math.min(length, newSize - offset);
+          const out = new Uint8Array(clamped);
+          let cur = offset, rem = clamped, dst = 0;
+          let lo = 0, hi = segments.length - 1, idx = 0;
+          while (lo <= hi) {
+            const mid = (lo + hi) >>> 1;
+            if (cur < segments[mid].start) hi = mid - 1;
+            else if (cur >= segments[mid].end) lo = mid + 1;
+            else { idx = mid; break; }
+          }
+          while (rem > 0 && idx < segments.length) {
+            const seg = segments[idx];
+            const inSeg = cur - seg.start;
+            const take = Math.min(rem, seg.end - cur);
+            if (seg.op === 1) {
+              out.set(seg.data.subarray(inSeg, inSeg + take), dst);
+            } else {
+              const bd = await baseReadRange(seg.baseOffset + inSeg, take);
+              out.set(bd, dst);
+            }
+            cur += take; rem -= take; dst += take; idx++;
+          }
+          return out;
+        },
+      };
+    }
+
+    function decodeUcs2BE(bytes) {
+      let s = '';
+      for (let i = 0; i + 1 < bytes.length; i += 2) s += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+      return s;
+    }
+
+    function parseSU(su) {
+      let pos = 0, nm = '';
+      while (pos + 4 <= su.length) {
+        const sig = String.fromCharCode(su[pos], su[pos + 1]);
+        const len = su[pos + 2];
+        if (len < 4 || pos + len > su.length) break;
+        if (sig === 'NM' && len >= 5) nm += td.decode(su.subarray(pos + 5, pos + len));
+        pos += len;
+      }
+      return nm || null;
+    }
+
+    function parseIsoDir(buf, isJoliet) {
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const out = [];
+      let off = 0;
+      while (off < buf.length) {
+        const len = buf[off];
+        if (len === 0) { off = (Math.floor(off / SECTOR_SIZE) + 1) * SECTOR_SIZE; continue; }
+        if (off + len > buf.length) break;
+        const lba = dv.getUint32(off + 2, true);
+        const size = dv.getUint32(off + 10, true);
+        const flags = buf[off + 25];
+        const idLen = buf[off + 32];
+        const id = buf.subarray(off + 33, off + 33 + idLen);
+        if (!(idLen === 1 && (id[0] === 0 || id[0] === 1))) {
+          const isDir = (flags & 2) !== 0;
+          const isMulti = (flags & 0x80) !== 0;
+          let name;
+          if (isJoliet) {
+            name = decodeUcs2BE(id).replace(/;\d+$/, '');
+          } else {
+            const pad = idLen % 2 === 0 ? 1 : 0;
+            const su = buf.subarray(off + 33 + idLen + pad, off + len);
+            name = parseSU(su) || td.decode(id).replace(/;\d+$/, '').replace(/\.$/, '');
+          }
+          const prev = out[out.length - 1];
+          if (prev && prev._m && prev.name === name && !isDir) {
+            prev.extents.push({ lba, length: size });
+            prev.size += size;
+            prev._m = isMulti;
+          } else {
+            out.push({ name, isDir, lba, size, extents: isDir ? [] : [{ lba, length: size }], _m: isMulti });
+          }
+        }
+        off += len;
+      }
+      return out;
+    }
+
+    async function listIsoFiles(readRange, totalSize) {
+      let pvd = null, svd = null;
+      for (let s = 16; s < 48; s++) {
+        const off = s * SECTOR_SIZE;
+        if (off + SECTOR_SIZE > totalSize) break;
+        const b = await readRange(off, SECTOR_SIZE);
+        if (String.fromCharCode(b[1], b[2], b[3], b[4], b[5]) !== 'CD001') break;
+        if (b[0] === 1 && !pvd) pvd = b;
+        else if (b[0] === 2 && !svd && b[88] === 0x25 && b[89] === 0x2f) svd = b;
+        else if (b[0] === 255) break;
+      }
+      if (!pvd) throw new Error('Invalid ISO 9660 volume');
+      const pvdDv = new DataView(pvd.buffer, pvd.byteOffset, pvd.byteLength);
+      const rLba = pvdDv.getUint32(158, true);
+      const rLen = pvdDv.getUint32(166, true);
+      const rootSample = await readRange(rLba * SECTOR_SIZE, Math.min(SECTOR_SIZE, rLen));
+      let hasRR = false;
+      for (let i = 0; i + 5 < rootSample.length; i++) {
+        if (rootSample[i] === 0x53 && rootSample[i+1] === 0x50 && rootSample[i+2] === 7 && rootSample[i+4] === 0xbe && rootSample[i+5] === 0xef) {
+          hasRR = true; break;
+        }
+      }
+      const useJoliet = !hasRR && Boolean(svd);
+      const vd = useJoliet ? svd : pvd;
+      const vdDv = new DataView(vd.buffer, vd.byteOffset, vd.byteLength);
+      const rootLba = vdDv.getUint32(158, true);
+      const rootLen = vdDv.getUint32(166, true);
+
+      const files = [];
+      async function walk(lba, size, prefix) {
+        const buf = await readRange(lba * SECTOR_SIZE, size);
+        const entries = parseIsoDir(buf, useJoliet);
+        for (const e of entries) {
+          const full = prefix ? prefix + '/' + e.name : e.name;
+          if (e.isDir) await walk(e.lba, e.size, full);
+          else {
+            files.push({
+              path: full,
+              name: e.name,
+              size: e.size,
+              readAll: async () => {
+                const parts = [];
+                for (const ext of e.extents) parts.push(await readRange(ext.lba * SECTOR_SIZE, ext.length));
+                return concatBytes(...parts);
+              },
+            });
+          }
+        }
+      }
+      await walk(rootLba, rootLen, '');
+      return files;
+    }
+
+    async function applyFileOverlays(baseFiles, overlayIsoLists) {
+      const map = new Map();
+      for (const f of baseFiles) {
+        if (f.path !== WHITEOUT_FILE) map.set(f.path, f);
+      }
+      for (const list of overlayIsoLists) {
+        const woEntry = list.find((f) => f.path === WHITEOUT_FILE);
+        if (woEntry) {
+          try {
+            const parsed = JSON.parse(td.decode(await woEntry.readAll()));
+            const dels = Array.isArray(parsed) ? parsed : (parsed.deleted || []);
+            for (const d of dels) {
+              const norm = String(d).replace(/^\/+|\/+$/g, '');
+              for (const k of Array.from(map.keys())) {
+                if (k === norm || k.startsWith(norm + '/')) map.delete(k);
+              }
+            }
+          } catch {}
+        }
+        for (const f of list) {
+          if (f.path !== WHITEOUT_FILE) map.set(f.path, f);
+        }
+      }
+      return Array.from(map.values()).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    }
+
+    async function detectPublicRegion(st) {
+      if (st.totalSize >= 17 * SECTOR_SIZE) {
+        const pvd = await st.readAt(16 * SECTOR_SIZE, SECTOR_SIZE);
+        if (pvd[0] === 1 && String.fromCharCode(pvd[1], pvd[2], pvd[3], pvd[4], pvd[5]) === 'CD001' && pvd[6] === 1) {
+          const dv = new DataView(pvd.buffer, pvd.byteOffset, pvd.byteLength);
+          const sectors = dv.getUint32(80, true);
+          const publicIsoSize = sectors * SECTOR_SIZE;
+          const baseOff = Math.ceil(publicIsoSize / HEADER_SIZE) * HEADER_SIZE;
+          if (sectors >= 19 && publicIsoSize <= st.totalSize) {
+            const volLabel = td.decode(pvd.subarray(40, 72)).trim() || 'PUBLIC';
+            return { hasPublicRegion: true, publicIsoSize, mirageBaseOffset: baseOff, volLabel };
+          }
+        }
+      }
+      return { hasPublicRegion: false, publicIsoSize: 0, mirageBaseOffset: 0, volLabel: null };
+    }
+
+    async function unlockOneFromStore(st, secret, headerOverride = null) {
+      const layout = await detectPublicRegion(st);
+      const baseOff = layout.mirageBaseOffset;
+      let header;
+      if (headerOverride) {
+        header = headerOverride;
+      } else {
+        if (st.totalSize < baseOff + HEADER_SIZE) return null;
+        header = await st.readAt(baseOff, HEADER_SIZE);
+      }
+      const salt = header.subarray(0, SALT_SIZE);
+      const masterKey = await runScrypt(secret, salt);
+
+      let desc = null;
+      for (let i = 0; i < SLOT_COUNT; i++) {
+        const off = SALT_SIZE + i * SLOT_SIZE;
+        const pt = await decryptSlot(masterKey, salt, i, header.subarray(off, off + SLOT_SIZE));
+        if (pt) { desc = decodeDescriptor(pt); if (desc) break; }
+      }
+      if (!desc) return null;
+
+      const dataBlockIds = [];
+      let curId = desc.indexBlockId, ix = 0;
+      while (curId !== NO_BLOCK && desc.dataBlockCount > 0) {
+        const enc = await st.readAt(baseOff + HEADER_SIZE + curId * desc.blockSize, desc.blockSize);
+        const pt = await decryptBlock(desc.volumeKey, salt, BLOCK_TYPE_INDEX, ix, curId, enc);
+        const dv = new DataView(pt.buffer, pt.byteOffset, pt.byteLength);
+        const nextId = dv.getUint32(0, false);
+        const count = dv.getUint32(4, false);
+        for (let k = 0; k < count; k++) dataBlockIds.push(dv.getUint32(8 + k * 4, false));
+        curId = nextId; ix++;
+      }
+
+      const payloadCap = desc.blockSize - TAG_SIZE;
+      const blkCache = new Map();
+      async function readDataBlock(logical) {
+        if (blkCache.has(logical)) return blkCache.get(logical);
+        const physId = dataBlockIds[logical];
+        const enc = await st.readAt(baseOff + HEADER_SIZE + physId * desc.blockSize, desc.blockSize);
+        const pt = await decryptBlock(desc.volumeKey, salt, BLOCK_TYPE_DATA, logical, physId, enc);
+        blkCache.set(logical, pt);
+        if (blkCache.size > 48) blkCache.delete(blkCache.keys().next().value);
+        return pt;
+      }
+
+      async function readRawRange(offset, length) {
+        const clamped = Math.min(length, desc.streamLen - offset);
+        const out = new Uint8Array(clamped);
+        let rem = clamped, dst = 0, cur = offset;
+        while (rem > 0) {
+          const bi = Math.floor(cur / payloadCap);
+          const inOff = cur % payloadCap;
+          const take = Math.min(rem, payloadCap - inOff);
+          const blk = await readDataBlock(bi);
+          out.set(blk.subarray(inOff, inOff + take), dst);
+          rem -= take; dst += take; cur += take;
+        }
+        return out;
+      }
+
+      const isGzip = (desc.flags & FLAG_GZIP) !== 0;
+      const isBlockPatch = (desc.flags & FLAG_BLOCK_PATCH) !== 0;
+      const isIso = (desc.flags & FLAG_ISO9660) !== 0;
+
+      async function getDecodedAll() {
+        const rawAll = await readRawRange(0, desc.streamLen);
+        if (!isGzip) return rawAll;
+        const ds = new DecompressionStream('gzip');
+        const resp = new Response(new Blob([rawAll]).stream().pipeThrough(ds));
+        return new Uint8Array(await resp.arrayBuffer());
+      }
+
+      let readRange, totalSize;
+      if (isIso) {
+        if (isGzip) {
+          const buf = await getDecodedAll();
+          totalSize = buf.length;
+          readRange = async (off, len) => buf.subarray(off, Math.min(buf.length, off + len));
+        } else {
+          totalSize = desc.streamLen;
+          readRange = readRawRange;
+        }
+      }
+
+      return { desc, isIso, isBlockPatch, isGzip, readRange, totalSize, getDecodedAll };
+    }
+
+    // Preview modal helpers
+    const previewModal = document.getElementById('previewModal');
+    const previewTitle = document.getElementById('previewTitle');
+    const previewBody = document.getElementById('previewBody');
+    const previewClose = document.getElementById('previewClose');
+    let activePreviewUrl = null;
+
+    function closePreview() {
+      previewModal.classList.add('hidden');
+      previewBody.innerHTML = '';
+      if (activePreviewUrl) { URL.revokeObjectURL(activePreviewUrl); activePreviewUrl = null; }
+    }
+    previewClose.addEventListener('click', closePreview);
+    previewModal.addEventListener('click', (e) => { if (e.target === previewModal) closePreview(); });
+
+    function getPreviewKind(name) {
+      const ext = (name.split('.').pop() || '').toLowerCase();
+      if (['txt','md','json','js','mjs','ts','py','rs','go','c','h','sh','css','html','xml','csv','yaml','yml','toml','log','cfg'].includes(ext)) return 'text';
+      if (['png','jpg','jpeg','gif','webp','svg'].includes(ext)) return 'image';
+      if (['mp3','wav','ogg','flac'].includes(ext)) return 'audio';
+      if (['mp4','webm'].includes(ext)) return 'video';
+      if (ext === 'pdf') return 'pdf';
+      return null;
+    }
+
+    function openPreview(fileName, bytes) {
+      closePreview();
+      const kind = getPreviewKind(fileName);
+      previewTitle.textContent = fileName;
+      if (kind === 'text') {
+        const pre = document.createElement('pre');
+        pre.textContent = td.decode(bytes);
+        previewBody.appendChild(pre);
+      } else {
+        const ext = (fileName.split('.').pop() || '').toLowerCase();
+        const mimeMap = { png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif', webp:'image/webp', svg:'image/svg+xml', mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg', flac:'audio/flac', mp4:'video/mp4', webm:'video/webm', pdf:'application/pdf' };
+        const blob = new Blob([bytes], { type: mimeMap[ext] || 'application/octet-stream' });
+        activePreviewUrl = URL.createObjectURL(blob);
+        if (kind === 'image') { const img = document.createElement('img'); img.src = activePreviewUrl; previewBody.appendChild(img); }
+        else if (kind === 'audio') { const el = document.createElement('audio'); el.controls = true; el.src = activePreviewUrl; previewBody.appendChild(el); }
+        else if (kind === 'video') { const el = document.createElement('video'); el.controls = true; el.src = activePreviewUrl; previewBody.appendChild(el); }
+        else if (kind === 'pdf') { const el = document.createElement('iframe'); el.src = activePreviewUrl; previewBody.appendChild(el); }
+      }
+      previewModal.classList.remove('hidden');
+    }
+
+    // UI elements
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const dirInput = document.getElementById('dirInput');
+    const patchInput = document.getElementById('patchInput');
+    const hdrInput = document.getElementById('hdrInput');
+    const hdrLabel = document.getElementById('hdrLabel');
+    const patchChips = document.getElementById('patchChips');
+    const shardInfo = document.getElementById('shardInfo');
+    const passInput = document.getElementById('passInput');
+    const keyfileInput = document.getElementById('keyfileInput');
+    const keyfileLabel = document.getElementById('keyfileLabel');
+    function base64urlToBytes(b64u) {
+      const b64 = b64u.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64u.length % 4)) % 4);
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function parseBrowserKeyLine(line, fallbackKeyfile) {
+      if (line.startsWith('mirage1:')) {
+        const obj = JSON.parse(td.decode(base64urlToBytes(line.slice(8))));
+        if (!obj || obj.v !== 1) throw new Error('Unsupported mirage1 token version');
+        return {
+          passphrase: obj.p || '',
+          keyfileBytes: obj.kf ? base64urlToBytes(obj.kf) : null,
+          pubRaw32: obj.pub ? base64urlToBytes(obj.pub) : null,
+          label: obj.l || '',
+        };
+      }
+      return { passphrase: line, keyfileBytes: fallbackKeyfile, pubRaw32: null, label: '' };
+    }
+
+    async function decryptMkr1Keyring(buf, masterPass) {
+      if (buf.length < 66 || String.fromCharCode(buf[0], buf[1], buf[2], buf[3]) !== 'MKR1') {
+        throw new Error('Invalid MKR1 encrypted keyring');
+      }
+      const header = buf.subarray(0, 50);
+      const salt = buf.subarray(6, 38);
+      const nonce = buf.subarray(38, 50);
+      const ctAndTag = buf.subarray(50);
+      const keyBytes = await runScrypt(te.encode(masterPass), salt);
+      const aesKey = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['decrypt']);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: header, tagLength: 128 }, aesKey, ctAndTag);
+      const parsed = JSON.parse(td.decode(new Uint8Array(pt)));
+      return parsed.entries || [];
+    }
+
+    const keyringInput = document.getElementById('keyringInput');
+    const krUnlockBar = document.getElementById('krUnlockBar');
+    const krMasterInput = document.getElementById('krMasterInput');
+    const krMasterBtn = document.getElementById('krMasterBtn');
+    const unlockBtn = document.getElementById('unlockBtn');
+    const statusEl = document.getElementById('status');
+    const volumesContainer = document.getElementById('volumesContainer');
+
+    let store = null;
+    let patchStores = [];
+    let headerOverrideBytes = null;
+    let keyfileBytes = null;
+    let pendingEncryptedKeyring = null;
+    const unlockedFingerprints = new Set();
+
+    function setStatus(msg, cls = '') {
+      statusEl.textContent = msg;
+      statusEl.className = 'status ' + cls;
+    }
+
+    function renderPatchChips() {
+      patchChips.innerHTML = '';
+      patchStores.forEach((ps, idx) => {
+        const span = document.createElement('span');
+        span.className = 'chip';
+        span.textContent = `Patch #${idx + 1}: ${ps.name} (${formatBytes(ps.totalSize)})`;
+        patchChips.appendChild(span);
+      });
+    }
+
+    async function refreshPublicCard() {
+      const existingPub = document.getElementById('publicVolCard');
+      if (existingPub) existingPub.remove();
+      if (!store) return;
+
+      const layout = await detectPublicRegion(store);
+      if (!layout.hasPublicRegion) return;
+      const readPub = (off, len) => store.readAt(off, Math.min(len, layout.publicIsoSize - off));
+      let files = await listIsoFiles(readPub, layout.publicIsoSize);
+
+      const patchOverlays = [];
+      for (const ps of patchStores) {
+        const pl = await detectPublicRegion(ps);
+        if (pl.hasPublicRegion) {
+          const r = (off, len) => ps.readAt(off, Math.min(len, pl.publicIsoSize - off));
+          patchOverlays.push(await listIsoFiles(r, pl.publicIsoSize));
+        }
+      }
+      if (patchOverlays.length > 0) {
+        files = await applyFileOverlays(files, patchOverlays);
+      }
+
+      let readmePreview = null;
+      const rf = files.find((f) => /^(readme|description)(\.(md|txt))?$/i.test(f.name) && f.size <= 131072);
+      if (rf) readmePreview = { name: rf.path, text: td.decode(await rf.readAll()) };
+
+      renderVolumeCard({
+        id: 'publicVolCard',
+        label: layout.volLabel || 'PUBLIC',
+        isPublic: true,
+        isGzip: false,
+        patchCount: patchOverlays.length,
+        totalSize: layout.publicIsoSize,
+        files,
+        readRange: patchOverlays.length === 0 ? readPub : null,
+        readmePreview,
+        prepend: true,
+      });
+    }
+
+    async function loadFiles(fileList) {
+      const arr = Array.from(fileList || []);
+      if (!arr.length) return;
+      store = new BrowserShardStore(arr);
+      unlockedFingerprints.clear();
+      volumesContainer.innerHTML = '';
+      if (store.segments.length === 0) {
+        shardInfo.textContent = 'No .img/.iso files found in selection.';
+        unlockBtn.disabled = true;
+        return;
+      }
+      shardInfo.textContent = store.segments.length === 1
+        ? `Loaded ${store.segments[0].file.name} (${formatBytes(store.totalSize)})`
+        : `Loaded ${store.segments.length} shards (${store.segments[0].file.name} … ${store.segments[store.segments.length - 1].file.name}) — total ${formatBytes(store.totalSize)}`;
+      unlockBtn.disabled = false;
+      setStatus('');
+      try {
+        await refreshPublicCard();
+      } catch (err) {
+        setStatus('Public region error: ' + err.message, 'err');
+      }
+    }
+
+    fileInput.addEventListener('change', () => loadFiles(fileInput.files));
+    dirInput.addEventListener('change', () => loadFiles(dirInput.files));
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+    dropZone.addEventListener('drop', (e) => { e.preventDefault(); dropZone.classList.remove('over'); loadFiles(e.dataTransfer.files); });
+
+    patchInput.addEventListener('change', async () => {
+      const arr = Array.from(patchInput.files || []);
+      if (!arr.length) return;
+      patchStores.push(new BrowserShardStore(arr));
+      patchInput.value = '';
+      renderPatchChips();
+      await refreshPublicCard().catch(() => {});
+      setStatus(`Added patch container (${patchStores.length} active). Click Unlock Key(s) to apply patches to hidden volumes.`, 'ok');
+    });
+
+    hdrInput.addEventListener('change', async () => {
+      const f = hdrInput.files && hdrInput.files[0];
+      if (!f) { headerOverrideBytes = null; hdrLabel.textContent = 'Header Override'; return; }
+      const buf = new Uint8Array(await f.arrayBuffer());
+      if (buf.length !== HEADER_SIZE) { setStatus('Header override must be exactly 65536 bytes (64 KiB).', 'err'); return; }
+      headerOverrideBytes = buf;
+      hdrLabel.textContent = 'Header: ' + f.name;
+      setStatus('Loaded 64 KiB key-rotation header override.', 'ok');
+    });
+
+    keyfileInput.addEventListener('change', async () => {
+      const f = keyfileInput.files && keyfileInput.files[0];
+      if (!f) { keyfileBytes = null; keyfileLabel.textContent = 'Keyfile (optional)'; return; }
+      keyfileBytes = new Uint8Array(await f.arrayBuffer());
+      keyfileLabel.textContent = 'Keyfile: ' + f.name;
+    });
+
+    keyringInput.addEventListener('change', async () => {
+      const f = keyringInput.files && keyringInput.files[0];
+      if (!f) return;
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (bytes.length >= 6 && String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) === 'MKR1') {
+        pendingEncryptedKeyring = bytes;
+        krUnlockBar.classList.remove('hidden');
+        krMasterInput.value = '';
+        krMasterInput.focus();
+        setStatus(`Loaded encrypted keyring "${f.name}". Enter master passphrase to unlock its keys.`, 'ok');
+        return;
+      }
+      pendingEncryptedKeyring = null;
+      krUnlockBar.classList.add('hidden');
+      const text = td.decode(bytes);
+      if (f.name.endsWith('.json') || text.trim().startsWith('[')) {
+        try {
+          const arr = JSON.parse(text);
+          passInput.value = arr.map((x) => typeof x === 'string' ? x : (x.token || x.passphrase || x.key || '')).filter(Boolean).join('\n');
+        } catch { passInput.value = text; }
+      } else {
+        passInput.value = text;
+      }
+    });
+
+    krMasterBtn.addEventListener('click', async () => {
+      if (!pendingEncryptedKeyring) return;
+      krMasterBtn.disabled = true;
+      setStatus('Unlocking encrypted keyring (scrypt)…');
+      try {
+        const entries = await decryptMkr1Keyring(pendingEncryptedKeyring, krMasterInput.value);
+        passInput.value = entries.map((e) => e.token).join('\n');
+        krUnlockBar.classList.add('hidden');
+        krMasterInput.value = '';
+        pendingEncryptedKeyring = null;
+        setStatus(`Unlocked encrypted keyring with ${entries.length} key(s). Click Unlock Key(s) to open volumes.`, 'ok');
+      } catch (err) {
+        setStatus('Wrong keyring master passphrase or corrupted keyring.', 'err');
+      } finally {
+        krMasterBtn.disabled = false;
+      }
+    });
+
+    krMasterInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') krMasterBtn.click();
+    });
+
+    passInput.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !unlockBtn.disabled) unlockBtn.click();
+    });
+
+    function renderVolumeCard({ id = null, label, isPublic = false, isGzip = false, patchCount = 0, totalSize, files, readRange, readmePreview = null, prepend = false }) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      if (id) card.id = id;
+
+      const head = document.createElement('div');
+      head.className = 'row';
+      head.style.justifyContent = 'space-between';
+      head.style.marginTop = '0';
+
+      const left = document.createElement('div');
+      const strong = document.createElement('strong');
+      strong.textContent = label || 'Unlocked Volume';
+      const badge = document.createElement('span');
+      badge.className = isPublic ? 'pill public' : 'pill';
+      badge.textContent = isPublic ? 'Unencrypted Public ISO' : (isGzip ? 'ISO 9660 + GZIP' : 'ISO 9660 (Encrypted)');
+      left.append(strong, badge);
+      if (patchCount > 0) {
+        const pb = document.createElement('span');
+        pb.className = 'pill public';
+        pb.textContent = `+${patchCount} patch`;
+        left.appendChild(pb);
+      }
+
+      const actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.gap = '0.45rem';
+
+      const dlZip = document.createElement('button');
+      dlZip.className = 'secondary';
+      dlZip.textContent = 'Download All (.zip)';
+      dlZip.addEventListener('click', async () => {
+        dlZip.disabled = true;
+        setStatus(`Packing ${files.length} files into ${label}.zip…`);
+        try {
+          const entries = [];
+          for (const f of files) entries.push({ path: f.path, bytes: await f.readAll() });
+          const blob = buildStoreZip(entries);
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = (label || 'mirage') + '.zip';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          setStatus(`Downloaded ${label}.zip.`, 'ok');
+        } catch (err) {
+          setStatus('ZIP export failed: ' + err.message, 'err');
+        } finally {
+          dlZip.disabled = false;
+        }
+      });
+      actions.appendChild(dlZip);
+
+      if (readRange) {
+        const dlIso = document.createElement('button');
+        dlIso.className = 'secondary';
+        dlIso.textContent = 'Download .iso';
+        dlIso.addEventListener('click', async () => {
+          dlIso.disabled = true;
+          setStatus(`Streaming ${label}.iso…`);
+          try {
+            const parts = [];
+            const chunk = 512 * 1024;
+            for (let off = 0; off < totalSize; off += chunk) {
+              parts.push(await readRange(off, Math.min(chunk, totalSize - off)));
+            }
+            const blob = new Blob(parts, { type: 'application/x-iso9660-image' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = (label || 'mirage') + '.iso';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            setStatus(`Downloaded ${label}.iso.`, 'ok');
+          } catch (err) {
+            setStatus('ISO export failed: ' + err.message, 'err');
+          } finally {
+            dlIso.disabled = false;
+          }
+        });
+        actions.appendChild(dlIso);
+      }
+
+      head.append(left, actions);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `${files.length} files • ${formatBytes(totalSize)} virtual ISO across ${store.segments.length} base shard(s)`;
+
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>Path</th><th class="right">Size</th><th class="right">Actions</th></tr></thead>';
+      const tbody = document.createElement('tbody');
+
+      for (const f of files) {
+        const tr = document.createElement('tr');
+        const tdPath = document.createElement('td');
+        tdPath.className = 'mono';
+        tdPath.textContent = f.path;
+        const tdSize = document.createElement('td');
+        tdSize.className = 'right';
+        tdSize.textContent = formatBytes(f.size);
+        const tdAct = document.createElement('td');
+        tdAct.className = 'right';
+
+        if (getPreviewKind(f.name) && f.size <= 32 * 1024 * 1024) {
+          const pBtn = document.createElement('button');
+          pBtn.className = 'secondary';
+          pBtn.style.padding = '0.28rem 0.6rem';
+          pBtn.style.fontSize = '0.78rem';
+          pBtn.style.marginRight = '0.35rem';
+          pBtn.textContent = 'Preview';
+          pBtn.addEventListener('click', async () => {
+            pBtn.disabled = true;
+            try { openPreview(f.path, await f.readAll()); }
+            catch (err) { setStatus('Preview failed: ' + err.message, 'err'); }
+            finally { pBtn.disabled = false; }
+          });
+          tdAct.appendChild(pBtn);
+        }
+
+        const btn = document.createElement('button');
+        btn.className = 'secondary';
+        btn.style.padding = '0.28rem 0.6rem';
+        btn.style.fontSize = '0.78rem';
+        btn.textContent = 'Download';
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            const bytes = await f.readAll();
+            const blob = new Blob([bytes], { type: 'application/octet-stream' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = f.name;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          } catch (err) { setStatus('Download error: ' + err.message, 'err'); }
+          finally { btn.disabled = false; }
+        });
+        tdAct.appendChild(btn);
+        tr.append(tdPath, tdSize, tdAct);
+        tbody.appendChild(tr);
+      }
+
+      table.appendChild(tbody);
+      if (readmePreview) {
+        const pre = document.createElement('pre');
+        pre.className = 'readme';
+        pre.textContent = readmePreview.text;
+        card.append(head, meta, pre, table);
+      } else {
+        card.append(head, meta, table);
+      }
+
+      if (prepend && volumesContainer.firstChild) volumesContainer.insertBefore(card, volumesContainer.firstChild);
+      else volumesContainer.appendChild(card);
+    }
+
+    unlockBtn.addEventListener('click', async () => {
+      if (!store) return;
+      unlockBtn.disabled = true;
+      try {
+        const rawLines = passInput.value.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0 && !l.startsWith('#'));
+        const passphrases = rawLines.length > 0 ? rawLines : [''];
+
+        let newlyUnlocked = 0, duplicates = 0, unmatched = 0;
+
+        for (let kIdx = 0; kIdx < passphrases.length; kIdx++) {
+          setStatus(`Deriving key ${kIdx + 1}/${passphrases.length} (scrypt)…`);
+          const parsedKey = parseBrowserKeyLine(passphrases[kIdx], keyfileBytes);
+          let secret = te.encode(parsedKey.passphrase);
+          if (parsedKey.keyfileBytes && parsedKey.keyfileBytes.length > 0) {
+            const combined = concatBytes(u32be(secret.length), secret, parsedKey.keyfileBytes);
+            secret = new Uint8Array(await crypto.subtle.digest('SHA-256', combined));
+          }
+
+          const baseVol = await unlockOneFromStore(store, secret, headerOverrideBytes);
+          if (!baseVol || !baseVol.isIso) { unmatched++; continue; }
+
+          const fp = bytesToHex(baseVol.desc.volumeKey) + ':' + baseVol.desc.indexBlockId + ':p' + patchStores.length;
+          if (unlockedFingerprints.has(fp)) { duplicates++; continue; }
+          unlockedFingerprints.add(fp);
+
+          let curRead = baseVol.readRange;
+          let curSize = baseVol.totalSize;
+          const fileOverlays = [];
+          let appliedPatches = 0;
+
+          for (const ps of patchStores) {
+            const pv = await unlockOneFromStore(ps, secret, null);
+            if (!pv) continue;
+            appliedPatches++;
+            if (pv.isBlockPatch) {
+              const parsed = parseMbp1(await pv.getDecodedAll());
+              const wrapped = wrapPatchedSource(curRead, parsed);
+              curRead = wrapped.readRange;
+              curSize = wrapped.totalSize;
+            } else if (pv.isIso) {
+              fileOverlays.push(await listIsoFiles(pv.readRange, pv.totalSize));
+            }
+          }
+
+          let files = await listIsoFiles(curRead, curSize);
+          if (fileOverlays.length > 0) files = await applyFileOverlays(files, fileOverlays);
+
+          renderVolumeCard({
+            label: baseVol.desc.label || 'mirage',
+            isPublic: false,
+            isGzip: baseVol.isGzip,
+            patchCount: appliedPatches,
+            totalSize: curSize,
+            files,
+            readRange: fileOverlays.length === 0 ? curRead : null,
+          });
+          newlyUnlocked++;
+        }
+
+        if (newlyUnlocked === 0 && duplicates === 0) throw new Error('No matching volume found for the provided key(s)');
+        const parts = [`Unlocked ${newlyUnlocked} new volume(s)`];
+        if (duplicates > 0) parts.push(`${duplicates} already loaded / duplicate skipped`);
+        if (unmatched > 0) parts.push(`${unmatched} unmatched`);
+        setStatus(parts.join(' • ') + '.', 'ok');
+      } catch (err) {
+        setStatus(err.message, 'err');
+      } finally {
+        unlockBtn.disabled = false;
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
