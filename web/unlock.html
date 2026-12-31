@@ -712,91 +712,98 @@
       return { hasPublicRegion: false, publicIsoSize: 0, mirageBaseOffset: 0, volLabel: null };
     }
 
-    async function unlockOneFromStore(st, secret, headerOverride = null) {
+    async function unlockAllFromStore(st, secret, headerOverride = null) {
       const layout = await detectPublicRegion(st);
       const baseOff = layout.mirageBaseOffset;
       let header;
       if (headerOverride) {
         header = headerOverride;
       } else {
-        if (st.totalSize < baseOff + HEADER_SIZE) return null;
+        if (st.totalSize < baseOff + HEADER_SIZE) return [];
         header = await st.readAt(baseOff, HEADER_SIZE);
       }
       const salt = header.subarray(0, SALT_SIZE);
       const masterKey = await runScrypt(secret, salt);
 
-      let desc = null;
+      const descriptors = [];
       for (let i = 0; i < SLOT_COUNT; i++) {
         const off = SALT_SIZE + i * SLOT_SIZE;
         const pt = await decryptSlot(masterKey, salt, i, header.subarray(off, off + SLOT_SIZE));
-        if (pt) { desc = decodeDescriptor(pt); if (desc) break; }
-      }
-      if (!desc) return null;
-
-      const dataBlockIds = [];
-      let curId = desc.indexBlockId, ix = 0;
-      while (curId !== NO_BLOCK && desc.dataBlockCount > 0) {
-        const enc = await st.readAt(baseOff + HEADER_SIZE + curId * desc.blockSize, desc.blockSize);
-        const pt = await decryptBlock(desc.volumeKey, salt, BLOCK_TYPE_INDEX, ix, curId, enc);
-        const dv = new DataView(pt.buffer, pt.byteOffset, pt.byteLength);
-        const nextId = dv.getUint32(0, false);
-        const count = dv.getUint32(4, false);
-        for (let k = 0; k < count; k++) dataBlockIds.push(dv.getUint32(8 + k * 4, false));
-        curId = nextId; ix++;
-      }
-
-      const payloadCap = desc.blockSize - TAG_SIZE;
-      const blkCache = new Map();
-      async function readDataBlock(logical) {
-        if (blkCache.has(logical)) return blkCache.get(logical);
-        const physId = dataBlockIds[logical];
-        const enc = await st.readAt(baseOff + HEADER_SIZE + physId * desc.blockSize, desc.blockSize);
-        const pt = await decryptBlock(desc.volumeKey, salt, BLOCK_TYPE_DATA, logical, physId, enc);
-        blkCache.set(logical, pt);
-        if (blkCache.size > 48) blkCache.delete(blkCache.keys().next().value);
-        return pt;
-      }
-
-      async function readRawRange(offset, length) {
-        const clamped = Math.min(length, desc.streamLen - offset);
-        const out = new Uint8Array(clamped);
-        let rem = clamped, dst = 0, cur = offset;
-        while (rem > 0) {
-          const bi = Math.floor(cur / payloadCap);
-          const inOff = cur % payloadCap;
-          const take = Math.min(rem, payloadCap - inOff);
-          const blk = await readDataBlock(bi);
-          out.set(blk.subarray(inOff, inOff + take), dst);
-          rem -= take; dst += take; cur += take;
-        }
-        return out;
-      }
-
-      const isGzip = (desc.flags & FLAG_GZIP) !== 0;
-      const isBlockPatch = (desc.flags & FLAG_BLOCK_PATCH) !== 0;
-      const isIso = (desc.flags & FLAG_ISO9660) !== 0;
-
-      async function getDecodedAll() {
-        const rawAll = await readRawRange(0, desc.streamLen);
-        if (!isGzip) return rawAll;
-        const ds = new DecompressionStream('gzip');
-        const resp = new Response(new Blob([rawAll]).stream().pipeThrough(ds));
-        return new Uint8Array(await resp.arrayBuffer());
-      }
-
-      let readRange, totalSize;
-      if (isIso) {
-        if (isGzip) {
-          const buf = await getDecodedAll();
-          totalSize = buf.length;
-          readRange = async (off, len) => buf.subarray(off, Math.min(buf.length, off + len));
-        } else {
-          totalSize = desc.streamLen;
-          readRange = readRawRange;
+        if (pt) {
+          const d = decodeDescriptor(pt);
+          if (d) descriptors.push(d);
         }
       }
+      if (descriptors.length === 0) return [];
 
-      return { desc, isIso, isBlockPatch, isGzip, readRange, totalSize, getDecodedAll };
+      const results = [];
+      for (const desc of descriptors) {
+        const dataBlockIds = [];
+        let curId = desc.indexBlockId, ix = 0;
+        while (curId !== NO_BLOCK && desc.dataBlockCount > 0) {
+          const enc = await st.readAt(baseOff + HEADER_SIZE + curId * desc.blockSize, desc.blockSize);
+          const pt = await decryptBlock(desc.volumeKey, salt, BLOCK_TYPE_INDEX, ix, curId, enc);
+          const dv = new DataView(pt.buffer, pt.byteOffset, pt.byteLength);
+          const nextId = dv.getUint32(0, false);
+          const count = dv.getUint32(4, false);
+          for (let k = 0; k < count; k++) dataBlockIds.push(dv.getUint32(8 + k * 4, false));
+          curId = nextId; ix++;
+        }
+
+        const payloadCap = desc.blockSize - TAG_SIZE;
+        const blkCache = new Map();
+        async function readDataBlock(logical) {
+          if (blkCache.has(logical)) return blkCache.get(logical);
+          const physId = dataBlockIds[logical];
+          const enc = await st.readAt(baseOff + HEADER_SIZE + physId * desc.blockSize, desc.blockSize);
+          const pt = await decryptBlock(desc.volumeKey, salt, BLOCK_TYPE_DATA, logical, physId, enc);
+          blkCache.set(logical, pt);
+          if (blkCache.size > 48) blkCache.delete(blkCache.keys().next().value);
+          return pt;
+        }
+
+        async function readRawRange(offset, length) {
+          const clamped = Math.min(length, desc.streamLen - offset);
+          const out = new Uint8Array(clamped);
+          let rem = clamped, dst = 0, cur = offset;
+          while (rem > 0) {
+            const bi = Math.floor(cur / payloadCap);
+            const inOff = cur % payloadCap;
+            const take = Math.min(rem, payloadCap - inOff);
+            const blk = await readDataBlock(bi);
+            out.set(blk.subarray(inOff, inOff + take), dst);
+            rem -= take; dst += take; cur += take;
+          }
+          return out;
+        }
+
+        const isGzip = (desc.flags & FLAG_GZIP) !== 0;
+        const isBlockPatch = (desc.flags & FLAG_BLOCK_PATCH) !== 0;
+        const isIso = (desc.flags & FLAG_ISO9660) !== 0;
+
+        async function getDecodedAll() {
+          const rawAll = await readRawRange(0, desc.streamLen);
+          if (!isGzip) return rawAll;
+          const ds = new DecompressionStream('gzip');
+          const resp = new Response(new Blob([rawAll]).stream().pipeThrough(ds));
+          return new Uint8Array(await resp.arrayBuffer());
+        }
+
+        let readRange, totalSize;
+        if (isIso) {
+          if (isGzip) {
+            const buf = await getDecodedAll();
+            totalSize = buf.length;
+            readRange = async (off, len) => buf.subarray(off, Math.min(buf.length, off + len));
+          } else {
+            totalSize = desc.streamLen;
+            readRange = readRawRange;
+          }
+        }
+
+        results.push({ desc, isIso, isBlockPatch, isGzip, readRange, totalSize, getDecodedAll });
+      }
+      return results;
     }
 
     // Preview modal helpers
@@ -1243,45 +1250,49 @@
             secret = new Uint8Array(await crypto.subtle.digest('SHA-256', combined));
           }
 
-          const baseVol = await unlockOneFromStore(store, secret, headerOverrideBytes);
-          if (!baseVol || !baseVol.isIso) { unmatched++; continue; }
+          const baseVols = await unlockAllFromStore(store, secret, headerOverrideBytes);
+          const isoBaseVols = baseVols.filter((v) => v.isIso);
+          if (isoBaseVols.length === 0) { unmatched++; continue; }
 
-          const fp = bytesToHex(baseVol.desc.volumeKey) + ':' + baseVol.desc.indexBlockId + ':p' + patchStores.length;
-          if (unlockedFingerprints.has(fp)) { duplicates++; continue; }
-          unlockedFingerprints.add(fp);
+          for (const baseVol of isoBaseVols) {
+            const fp = bytesToHex(baseVol.desc.volumeKey) + ':' + baseVol.desc.indexBlockId + ':p' + patchStores.length;
+            if (unlockedFingerprints.has(fp)) { duplicates++; continue; }
+            unlockedFingerprints.add(fp);
 
-          let curRead = baseVol.readRange;
-          let curSize = baseVol.totalSize;
-          const fileOverlays = [];
-          let appliedPatches = 0;
+            let curRead = baseVol.readRange;
+            let curSize = baseVol.totalSize;
+            const fileOverlays = [];
+            let appliedPatches = 0;
 
-          for (const ps of patchStores) {
-            const pv = await unlockOneFromStore(ps, secret, null);
-            if (!pv) continue;
-            appliedPatches++;
-            if (pv.isBlockPatch) {
-              const parsed = parseMbp1(await pv.getDecodedAll());
-              const wrapped = wrapPatchedSource(curRead, parsed);
-              curRead = wrapped.readRange;
-              curSize = wrapped.totalSize;
-            } else if (pv.isIso) {
-              fileOverlays.push(await listIsoFiles(pv.readRange, pv.totalSize));
+            for (const ps of patchStores) {
+              const pvs = await unlockAllFromStore(ps, secret, null);
+              const pv = pvs.find((p) => p.desc.label === baseVol.desc.label) || (pvs.length === 1 && isoBaseVols.length === 1 ? pvs[0] : null);
+              if (!pv) continue;
+              appliedPatches++;
+              if (pv.isBlockPatch) {
+                const parsed = parseMbp1(await pv.getDecodedAll());
+                const wrapped = wrapPatchedSource(curRead, parsed);
+                curRead = wrapped.readRange;
+                curSize = wrapped.totalSize;
+              } else if (pv.isIso) {
+                fileOverlays.push(await listIsoFiles(pv.readRange, pv.totalSize));
+              }
             }
+
+            let files = await listIsoFiles(curRead, curSize);
+            if (fileOverlays.length > 0) files = await applyFileOverlays(files, fileOverlays);
+
+            renderVolumeCard({
+              label: baseVol.desc.label || 'mirage',
+              isPublic: false,
+              isGzip: baseVol.isGzip,
+              patchCount: appliedPatches,
+              totalSize: curSize,
+              files,
+              readRange: fileOverlays.length === 0 ? curRead : null,
+            });
+            newlyUnlocked++;
           }
-
-          let files = await listIsoFiles(curRead, curSize);
-          if (fileOverlays.length > 0) files = await applyFileOverlays(files, fileOverlays);
-
-          renderVolumeCard({
-            label: baseVol.desc.label || 'mirage',
-            isPublic: false,
-            isGzip: baseVol.isGzip,
-            patchCount: appliedPatches,
-            totalSize: curSize,
-            files,
-            readRange: fileOverlays.length === 0 ? curRead : null,
-          });
-          newlyUnlocked++;
         }
 
         if (newlyUnlocked === 0 && duplicates === 0) throw new Error('No matching volume found for the provided key(s)');

@@ -1189,3 +1189,49 @@ test('mirage1 key tokens (with pinned Ed25519 pubkey) and encrypted MKR1 keyring
     await fsp.rm(tmp, { recursive: true, force: true });
   }
 });
+
+test('many-to-many key access matrix: Key A -> {V1, V2}, Key B -> {V2, V3}, Master -> {V1, V2, V3}, Wrong -> none', async () => {
+  const tmp = await makeTempDir();
+  try {
+    const imgPath = path.join(tmp, 'matrix.img');
+    await createContainer({
+      outputPath: imgPath,
+      volumes: [
+        { passphrases: ['keyA', 'keyMaster'], label: 'VOL_1', files: [{ relPath: '1.txt', data: 'one\n' }] },
+        { passphrases: ['keyA', 'keyB', 'keyMaster'], label: 'VOL_2', files: [{ relPath: '2.txt', data: 'two\n' }] },
+        { passphrases: ['keyB', 'keyMaster'], label: 'VOL_3', files: [{ relPath: '3.txt', data: 'three\n' }] },
+      ],
+    });
+
+    const sessA = await openVolumes({ imagePath: imgPath, keys: ['keyA'] });
+    const sessB = await openVolumes({ imagePath: imgPath, keys: ['keyB'] });
+    const sessM = await openVolumes({ imagePath: imgPath, keys: ['keyMaster'] });
+    const sessAB = await openVolumes({ imagePath: imgPath, keys: ['keyA', 'keyB'] });
+    try {
+      assert.deepEqual(sessA.volumes.map((v) => v.label).sort(), ['VOL_1', 'VOL_2']);
+      assert.deepEqual(sessB.volumes.map((v) => v.label).sort(), ['VOL_2', 'VOL_3']);
+      assert.deepEqual(sessM.volumes.map((v) => v.label).sort(), ['VOL_1', 'VOL_2', 'VOL_3']);
+
+      // VOL_2 points to the exact same encrypted data blocks under Key A and Key B (zero data duplication)
+      const v2FromA = sessA.volumes.find((v) => v.label === 'VOL_2');
+      const v2FromB = sessB.volumes.find((v) => v.label === 'VOL_2');
+      assert.deepEqual(v2FromA.dataBlockIds, v2FromB.dataBlockIds);
+
+      // Loading both Key A and Key B together deduplicates VOL_2 cleanly
+      assert.deepEqual(sessAB.volumes.map((v) => v.label).sort(), ['VOL_1', 'VOL_2', 'VOL_3']);
+      assert.equal(sessAB.duplicateKeyMatches, 1);
+    } finally {
+      await sessA.close();
+      await sessB.close();
+      await sessM.close();
+      await sessAB.close();
+    }
+
+    await assert.rejects(
+      () => openVolumes({ imagePath: imgPath, keys: ['keyWrong'] }),
+      /No matching volume/,
+    );
+  } finally {
+    await fsp.rm(tmp, { recursive: true, force: true });
+  }
+});

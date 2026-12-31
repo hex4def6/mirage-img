@@ -250,7 +250,6 @@ export async function createContainer({
   }
 
   const parsedShardSize = shardSize != null ? parseSize(shardSize) : null;
-  const credFingerprints = new Set();
   const preparedVolumes = [];
   let totalRequiredSlots = 0;
 
@@ -258,6 +257,8 @@ export async function createContainer({
     const v = volumes[i];
     // Support either a single (passphrase/keyfile) OR multiple keys unlocking the same volume
     // via `keys: [{ passphrase, keyfile }]` or `passphrases: ["k1", "k2"]`.
+    // The SAME key may also be assigned to MULTIPLE volumes (many-to-many access matrix, e.g.
+    // Key A -> {Vol 1, Vol 2}, Key B -> {Vol 2, Vol 3}) with zero data block duplication!
     let rawKeys;
     if (Array.isArray(v.keys) && v.keys.length > 0) {
       rawKeys = v.keys;
@@ -270,6 +271,7 @@ export async function createContainer({
       rawKeys = [{ passphrase: v.passphrase ?? '', keyfile: v.keyfile ?? null }];
     }
 
+    const volCredFingerprints = new Set();
     const resolvedKeys = [];
     for (const k of rawKeys) {
       const norm = await normalizeKeyInput(k);
@@ -279,10 +281,10 @@ export async function createContainer({
         .update(Buffer.from([0]))
         .update(norm.keyfileBytes ?? Buffer.alloc(0))
         .digest('hex');
-      if (credFingerprints.has(fp)) {
-        throw new Error('Each decryption key in a container must be distinct');
+      if (volCredFingerprints.has(fp)) {
+        throw new Error(`Duplicate key specified twice for the same volume (#${i + 1})`);
       }
-      credFingerprints.add(fp);
+      volCredFingerprints.add(fp);
       resolvedKeys.push({ passphrase: norm.passphrase, keyfileBytes: norm.keyfileBytes });
     }
     totalRequiredSlots += resolvedKeys.length;
@@ -877,7 +879,7 @@ export async function openVolumes({
           const effectivePubKey = pubKeyObj || norm.verifyPublicKey;
 
           const masterKey = deriveMasterKey(passphrase, containerSalt, keyfileBytes);
-          let descriptor = null;
+          const matchedDescriptors = [];
           for (let slotIndex = 0; slotIndex < SLOT_COUNT; slotIndex++) {
             const off = SALT_SIZE + slotIndex * SLOT_SIZE;
             const slotBytes = headerBuf.subarray(off, off + SLOT_SIZE);
@@ -885,46 +887,49 @@ export async function openVolumes({
             if (plain) {
               const parsed = decodeVolumeDescriptor(plain);
               if (parsed) {
-                descriptor = parsed;
-                break;
+                matchedDescriptors.push(parsed);
               }
             }
           }
 
-          if (!descriptor) {
+          if (matchedDescriptors.length === 0) {
             unmatchedCount++;
             continue;
           }
 
-          const volFp = `${descriptor.volumeKey.toString('hex')}:${descriptor.indexBlockId}`;
-          if (seenVolumeFingerprints.has(volFp)) {
-            duplicateKeyMatches++;
-            continue;
-          }
-          seenVolumeFingerprints.add(volFp);
-
-          const dataBlockIds = await resolveDataBlockIds(
-            shardReader,
-            containerSalt,
-            descriptor,
-            mirageBaseOffset,
-          );
-          const vol = new OpenedVolume(shardReader, containerSalt, descriptor, dataBlockIds, mirageBaseOffset);
-          vol._sharedReader = true;
-          vol.pinnedPublicKey = norm.verifyPublicKey || null;
-          vol.matchedKeyId = crypto
+          const keyId = crypto
             .createHash('sha256')
             .update(Buffer.from(passphrase, 'utf8'))
             .update(Buffer.from([0]))
             .update(keyfileBytes ?? Buffer.alloc(0))
             .digest('hex');
 
-          if (effectivePubKey && vol.isIso) {
-            const isoSrc = await vol.getIsoByteSource();
-            await verifyIsoByteSourceSignature(isoSrc, effectivePubKey);
-          }
+          for (const descriptor of matchedDescriptors) {
+            const volFp = `${descriptor.volumeKey.toString('hex')}:${descriptor.indexBlockId}`;
+            if (seenVolumeFingerprints.has(volFp)) {
+              duplicateKeyMatches++;
+              continue;
+            }
+            seenVolumeFingerprints.add(volFp);
 
-          volumes.push(vol);
+            const dataBlockIds = await resolveDataBlockIds(
+              shardReader,
+              containerSalt,
+              descriptor,
+              mirageBaseOffset,
+            );
+            const vol = new OpenedVolume(shardReader, containerSalt, descriptor, dataBlockIds, mirageBaseOffset);
+            vol._sharedReader = true;
+            vol.pinnedPublicKey = norm.verifyPublicKey || null;
+            vol.matchedKeyId = keyId;
+
+            if (effectivePubKey && vol.isIso) {
+              const isoSrc = await vol.getIsoByteSource();
+              await verifyIsoByteSourceSignature(isoSrc, effectivePubKey);
+            }
+
+            volumes.push(vol);
+          }
         }
       }
     }
@@ -1041,10 +1046,15 @@ export async function openPatchedSession({
       }
 
       for (const pVol of patchSession.volumes) {
-        // Match target volume by same decryption key first, fallback to same label
-        let target = volEntries.find(
-          (e) => e.matchedKeyId && pVol.matchedKeyId && e.matchedKeyId === pVol.matchedKeyId,
-        );
+        // Match target volume by (same key + same label) first, then same key (if unique), then same label
+        let target = null;
+        if (pVol.matchedKeyId && pVol.label) {
+          target = volEntries.find((e) => e.matchedKeyId === pVol.matchedKeyId && e.label === pVol.label);
+        }
+        if (!target && pVol.matchedKeyId) {
+          const sameKey = volEntries.filter((e) => e.matchedKeyId === pVol.matchedKeyId);
+          if (sameKey.length === 1) target = sameKey[0];
+        }
         if (!target && pVol.label) {
           target = volEntries.find((e) => e.label === pVol.label);
         }
@@ -1359,55 +1369,63 @@ export async function rotateHeader({
     );
     const oldMasterKey = deriveMasterKey(oldNorm.passphrase, containerSalt, oldNorm.keyfileBytes);
 
-    let descriptor = null;
+    const matchedDescriptors = [];
     for (let s = 0; s < SLOT_COUNT; s++) {
       const off = SALT_SIZE + s * SLOT_SIZE;
       const pt = decryptSlot(oldMasterKey, containerSalt, s, oldHeader.subarray(off, off + SLOT_SIZE));
       if (pt) {
-        descriptor = decodeVolumeDescriptor(pt);
-        if (descriptor) break;
+        const parsed = decodeVolumeDescriptor(pt);
+        if (parsed && (!item.matchLabel || parsed.label === item.matchLabel)) {
+          matchedDescriptors.push(parsed);
+        }
       }
     }
-    if (!descriptor) {
+    if (matchedDescriptors.length === 0) {
       throw new Error('rotateHeader: one of the provided old keys did not match any volume in the header');
     }
 
-    if (item.newLabel !== undefined) {
-      descriptor.label = item.newLabel;
-    }
-    const plainDesc = encodeVolumeDescriptor(descriptor);
-
     const newKeyList = Array.isArray(item.newKeys) ? item.newKeys : [];
     if (newKeyList.length === 0) {
-      throw new Error(`rotateHeader: volume [${descriptor.label}] must specify at least one new key (omit volume to revoke it)`);
+      throw new Error(`rotateHeader: must specify at least one new key (omit volume to revoke it)`);
     }
 
-    for (const nk of newKeyList) {
-      const newNorm = await normalizeKeyInput(nk);
-      const fp = crypto
-        .createHash('sha256')
-        .update(Buffer.from(newNorm.passphrase, 'utf8'))
-        .update(Buffer.from([0]))
-        .update(newNorm.keyfileBytes ?? Buffer.alloc(0))
-        .digest('hex');
-      if (usedKeyFingerprints.has(fp)) {
-        throw new Error('Duplicate new key in rotateHeader');
+    for (const descriptor of matchedDescriptors) {
+      if (item.newLabel !== undefined) {
+        descriptor.label = item.newLabel;
       }
-      usedKeyFingerprints.add(fp);
+      const plainDesc = encodeVolumeDescriptor(descriptor);
+      const volFp = `${descriptor.volumeKey.toString('hex')}:${descriptor.indexBlockId}`;
 
-      if (nextSlotPos >= SLOT_COUNT) {
-        throw new Error(`Exceeded maximum ${SLOT_COUNT} key slots`);
+      for (const nk of newKeyList) {
+        const newNorm = await normalizeKeyInput(nk);
+        const fp =
+          volFp +
+          ':' +
+          crypto
+            .createHash('sha256')
+            .update(Buffer.from(newNorm.passphrase, 'utf8'))
+            .update(Buffer.from([0]))
+            .update(newNorm.keyfileBytes ?? Buffer.alloc(0))
+            .digest('hex');
+        if (usedKeyFingerprints.has(fp)) {
+          continue;
+        }
+        usedKeyFingerprints.add(fp);
+
+        if (nextSlotPos >= SLOT_COUNT) {
+          throw new Error(`Exceeded maximum ${SLOT_COUNT} key slots`);
+        }
+        const slotIndex = slotPool[nextSlotPos++];
+        const newMaster = deriveMasterKey(newNorm.passphrase, containerSalt, newNorm.keyfileBytes);
+        const encSlot = encryptSlot(newMaster, containerSalt, slotIndex, plainDesc);
+        encSlot.copy(newHeader, SALT_SIZE + slotIndex * SLOT_SIZE);
       }
-      const slotIndex = slotPool[nextSlotPos++];
-      const newMaster = deriveMasterKey(newNorm.passphrase, containerSalt, newNorm.keyfileBytes);
-      const encSlot = encryptSlot(newMaster, containerSalt, slotIndex, plainDesc);
-      encSlot.copy(newHeader, SALT_SIZE + slotIndex * SLOT_SIZE);
+
+      rotatedSummary.push({
+        label: descriptor.label,
+        newKeyCount: newKeyList.length,
+      });
     }
-
-    rotatedSummary.push({
-      label: descriptor.label,
-      newKeyCount: newKeyList.length,
-    });
   }
 
   const outPath = path.resolve(outputHeaderPath);
